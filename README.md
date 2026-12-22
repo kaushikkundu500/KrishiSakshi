@@ -2,6 +2,7 @@
 
 
 ### Voice-First Crop Insurance Claim Assistance for Farmers
+🔗 **Live Demo:** https://krishi-sakshi-two.vercel.app/
 ![KrishiSakshi Homepage](public/preview.png)
 
 KrishiSakshi is a farmer-focused digital platform designed to simplify the crop insurance claim process. It aims to help farmers report crop damage through simple voice or text descriptions and organise supporting evidence for insurance claims.
