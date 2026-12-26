@@ -2,6 +2,8 @@
 import './App.css'
 import { useState, useRef } from 'react'
 
+import bengaliFont from "./NotoSansBengali-VariableFont_wdth,wght.ttf?url";
+
 import {
   ArrowUpRight,
   Leaf,
@@ -45,7 +47,11 @@ function App() {
     (images.length > 0 ? 50 : 0)
 
   // Image upload
-  const handleImageChange = (event) => {
+ 
+// Image upload with metadata
+
+  // Image upload with GPS metadata
+  const handleImageChange = async (event) => {
     const files = Array.from(event.target.files)
 
     const validFiles = files.filter(file =>
@@ -62,8 +68,47 @@ function App() {
       return
     }
 
-    setImages(validFiles)
+    const getGPSLocation = () => {
+      return new Promise((resolve) => {
+        if (!navigator.geolocation) {
+          resolve(null)
+          return
+        }
+
+        navigator.geolocation.getCurrentPosition(
+          (position) => {
+            resolve({
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy: position.coords.accuracy
+            })
+          },
+          () => resolve(null),
+          {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0
+          }
+        )
+      })
+    }
+
+    const gps = await getGPSLocation()
+    const uploadedAt = new Date().toISOString()
+
+    const newImages = validFiles.map(file => ({
+      file,
+      name: file.name,
+      uploadedAt,
+      gps,
+      gpsStatus: gps
+        ? 'Location captured at upload'
+        : 'GPS not available'
+    }))
+
+    setImages(newImages)
   }
+
 
   // Remove image
   const removeImage = (index) => {
@@ -213,10 +258,41 @@ function App() {
   // Submit damage report
   const handleSubmit = (event) => {
     event.preventDefault()
+    if (
+  !farmer.name.trim() ||
+  !/^[0-9]{10}$/.test(farmer.mobile) ||
+  !farmer.district.trim() ||
+  !farmer.village.trim() ||
+  !farmer.crop ||
+  !farmer.damageType
+) {
+  alert('Please complete all farmer information correctly.')
+  return
+}
 
     const extractedDetails = extractClaimDetails(description)
+    if (
+  extractedDetails.crop !== 'Not identified' &&
+  farmer.crop !== 'Other' &&
+  !farmer.crop.toLowerCase().includes(extractedDetails.crop.toLowerCase())
+) {
+  alert('Selected crop does not match your description.')
+  return
+}
 
-    setClaimDetails(extractedDetails)
+if (
+  extractedDetails.cause !== 'Not identified' &&
+  farmer.damageType !== 'Other' &&
+  farmer.damageType.toLowerCase() !== extractedDetails.cause.toLowerCase()
+) {
+  alert('Selected damage type does not match your description.')
+  return
+}
+
+   setClaimDetails({
+  ...extractedDetails,
+  farmer: { ...farmer }
+})
 
     if (
       extractedDetails.crop !== 'Not identified' &&
@@ -230,6 +306,162 @@ function App() {
 
     setSubmitted(true)
   }
+
+const convertImageToBase64 = (file) => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('Image conversion failed'))
+
+    reader.readAsDataURL(file)
+  })
+}
+
+
+
+const generatePDF = async () => {
+ const convertedImages = await Promise.all(
+  images.map(async (image) => ({
+    name: image.name,
+    data: await convertImageToBase64(image.file),
+    uploadedAt: image.uploadedAt,
+    gps: image.gps,
+    gpsStatus: image.gpsStatus
+  }))
+)
+
+  const printWindow = window.open('', '_blank')
+
+  if (!printWindow) {
+    alert('Please allow pop-ups to print the report.')
+    return
+  }
+
+  const safe = (value) =>
+    String(value ?? '').replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[char])
+
+  const farmer = claimDetails.farmer
+
+  printWindow.document.write(`
+    <!DOCTYPE html>
+    <html lang="bn">
+    <head>
+      <meta charset="UTF-8">
+      <title>KrishiSakshi Report</title>
+      <style>
+        @font-face {
+          font-family: BengaliFont;
+          src: url('${bengaliFont}') format('truetype');
+        }
+        body {
+          font-family: BengaliFont, 'Nirmala UI', sans-serif;
+          padding: 30px;
+          line-height: 1.9;
+          color: #183b2b;
+        }
+        h1, h2 { color: #176b43; }
+        .details {
+          background: #f4f8f4;
+          padding: 15px;
+          margin-bottom: 20px;
+        }
+          .photo-evidence {
+  margin: 18px 0;
+  padding: 12px;
+  background: #f4f8f4;
+  border: 1px solid #dce9df;
+  border-radius: 10px;
+  page-break-inside: avoid;
+}
+
+.photo-evidence img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  margin: 10px auto;
+  border-radius: 8px;
+}
+
+.photo-evidence p {
+  text-align: center;
+  font-size: 12px;
+  color: #52665a;
+}
+        .description {
+          white-space: pre-wrap;
+          line-height: 2;
+          color: #222;
+        }
+        @page { size: A4; margin: 15mm; }
+      </style>
+    </head>
+    <body>
+     <h1>🌾 KrishiSakshi</h1>
+<p><strong>Farmer Crop Damage Evidence Report</strong></p>
+<p>Voice-first reporting • Evidence organisation • Farmer-first</p>
+      <p>Crop Damage Evidence Report</p>
+      <p>Date: ${new Date().toLocaleDateString()}</p>
+
+      <h2>Farmer Information</h2>
+      <div class="details">
+        <p>Name: ${safe(farmer.name)}</p>
+        <p>Mobile: ${safe(farmer.mobile)}</p>
+        <p>District: ${safe(farmer.district)}</p>
+        <p>Village: ${safe(farmer.village)}</p>
+      </div>
+
+      <h2>Crop Damage Details</h2>
+      <div class="details">
+        <p>Selected Crop: ${safe(farmer.crop)}</p>
+        <p>Selected Damage: ${safe(farmer.damageType)}</p>
+        <p>Detected Crop: ${safe(claimDetails.crop)}</p>
+        <p>Detected Area: ${safe(claimDetails.area)}</p>
+        <p>Detected Cause: ${safe(claimDetails.cause)}</p>
+      </div>
+
+      <h2>Farmer Description</h2>
+      <div class="description">${safe(description)}</div>
+
+<h2>Uploaded Photo Evidence</h2>
+
+${
+  convertedImages.length > 0
+    ? convertedImages.map((image, index) => `
+      <div class="photo-evidence">
+        <img src="${image.data}" alt="Crop damage evidence ${index + 1}">
+        <p>Photo ${index + 1}: ${safe(image.name)}</p>
+      </div>
+    `).join('')
+    : '<p>No crop damage photographs uploaded.</p>'
+}
+
+      <h2>Report Assessment</h2>
+      <p>Status: ${safe(verificationStatus)}</p>
+      <p>Completeness: ${safe(evidenceScore)}/100</p>
+
+      <hr>
+      <p>Demo report — Not an official insurance claim.</p>
+    </body>
+    </html>
+  `)
+
+  printWindow.document.close()
+
+  printWindow.onload = async () => {
+    await printWindow.document.fonts.ready
+    printWindow.focus()
+    printWindow.print()
+  }
+}
+
 
   return (
     <div className="website">
@@ -556,17 +788,29 @@ function App() {
               <div className="form-group">
                 <label>Farmer's full name</label>
                 <input
-                  type="text"
-                  placeholder="Enter your full name"
-                />
+  type="text"
+  placeholder="Enter your full name"
+  value={farmer.name}
+  onChange={(event) =>
+    setFarmer({ ...farmer, name: event.target.value })
+  }
+  required
+/>
               </div>
 
               <div className="form-group">
                 <label>Mobile number</label>
                 <input
-                  type="tel"
-                  placeholder="Enter mobile number"
-                />
+  type="tel"
+  placeholder="Enter mobile number"
+  value={farmer.mobile}
+  onChange={(event) =>
+    setFarmer({ ...farmer, mobile: event.target.value })
+  }
+  pattern="[0-9]{10}"
+  maxLength={10}
+  required
+/>
               </div>
 
             </div>
@@ -576,17 +820,27 @@ function App() {
               <div className="form-group">
                 <label>District</label>
                 <input
-                  type="text"
-                  placeholder="Enter your district"
-                />
+  type="text"
+  placeholder="Enter your district"
+  value={farmer.district}
+  onChange={(event) =>
+    setFarmer({ ...farmer, district: event.target.value })
+  }
+  required
+/>
               </div>
 
               <div className="form-group">
                 <label>Village</label>
                 <input
-                  type="text"
-                  placeholder="Enter your village"
-                />
+  type="text"
+  placeholder="Enter your village"
+  value={farmer.village}
+  onChange={(event) =>
+    setFarmer({ ...farmer, village: event.target.value })
+  }
+  required
+/>
               </div>
 
             </div>
@@ -596,27 +850,39 @@ function App() {
               <div className="form-group">
                 <label>Crop type</label>
 
-                <select defaultValue="">
-                  <option value="" disabled>Select crop</option>
-                  <option>Rice / Paddy</option>
-                  <option>Wheat</option>
-                  <option>Potato</option>
-                  <option>Vegetables</option>
-                  <option>Other</option>
-                </select>
+                <select
+  value={farmer.crop}
+  onChange={(event) =>
+    setFarmer({ ...farmer, crop: event.target.value })
+  }
+  required
+>
+  <option value="" disabled>Select crop</option>
+  <option>Rice / Paddy</option>
+  <option>Wheat</option>
+  <option>Potato</option>
+  <option>Vegetables</option>
+  <option>Other</option>
+</select>
               </div>
 
               <div className="form-group">
                 <label>Damage type</label>
 
-                <select defaultValue="">
-                  <option value="" disabled>Select damage</option>
-                  <option>Flood</option>
-                  <option>Heavy rainfall</option>
-                  <option>Drought</option>
-                  <option>Storm</option>
-                  <option>Other</option>
-                </select>
+                <select
+  value={farmer.damageType}
+  onChange={(event) =>
+    setFarmer({ ...farmer, damageType: event.target.value })
+  }
+  required
+>
+  <option value="" disabled>Select damage</option>
+  <option>Flood</option>
+  <option>Heavy rainfall</option>
+  <option>Drought</option>
+  <option>Storm</option>
+  <option>Other</option>
+</select>
               </div>
 
             </div>
@@ -686,14 +952,14 @@ function App() {
                     <div className="preview-item" key={index}>
 
                       <img
-                        src={URL.createObjectURL(image)}
+                        src={URL.createObjectURL(image.file)}
                         alt={`Crop damage ${index + 1}`}
                       />
 
                       <p className="image-name">{image.name}</p>
 
                       <p className="image-size">
-                        {(image.size / 1024).toFixed(1)} KB
+                       {(image.file.size / 1024).toFixed(1)} KB
                       </p>
 
                       <button
@@ -760,6 +1026,37 @@ function App() {
                   </div>
 
                 </div>
+                <div className="analysis-details farmer-details">
+  <div>
+    <span>Farmer Name</span>
+    <strong>{claimDetails.farmer.name}</strong>
+  </div>
+
+  <div>
+    <span>Mobile Number</span>
+    <strong>{claimDetails.farmer.mobile}</strong>
+  </div>
+
+  <div>
+    <span>District</span>
+    <strong>{claimDetails.farmer.district}</strong>
+  </div>
+
+  <div>
+    <span>Village</span>
+    <strong>{claimDetails.farmer.village}</strong>
+  </div>
+
+  <div>
+    <span>Selected Crop</span>
+    <strong>{claimDetails.farmer.crop}</strong>
+  </div>
+
+  <div>
+    <span>Selected Damage</span>
+    <strong>{claimDetails.farmer.damageType}</strong>
+  </div>
+</div>
 
                 <p className="analysis-note">
                   Please review these details before proceeding.
@@ -795,6 +1092,14 @@ function App() {
                         ? 'Good start! Upload a crop damage photo to complete your report.'
                         : 'Please provide more details and upload a crop damage photo.'}
                 </p>
+                <button
+  type="button"
+  className="claim-submit"
+  onClick={generatePDF}
+>
+ Print / Save PDF Report
+  <ArrowUpRight size={18} />
+</button>
 
               </div>
 
